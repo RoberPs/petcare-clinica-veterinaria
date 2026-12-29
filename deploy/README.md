@@ -1,7 +1,7 @@
 # Despliegue de PetCare
 
-> **Referencia, no activo.** PetCare no está desplegado: la demo pública se ejecuta en GitHub
-> Codespaces (ver el [README](../README.md)). Esta guía documenta cómo se pondría en producción.
+> **En preparación (decisión 014).** La demo para clientes se publica en el VPS compartido; la de
+> reclutadores sigue también en GitHub Codespaces (ver el [README](../README.md)).
 > `petcare.example.com` sustituye al dominio real.
 
 Guía paso a paso para publicar la web en `petcare.example.com`, en el VPS compartido del
@@ -27,31 +27,54 @@ chatbot (Docker Compose detrás de su Caddy) y con Cloudflare delante. Las decis
 2. Crea una **clave de API dedicada** a este proyecto y guárdala solo en `deploy/.env`.
 3. Si tienes activo el bloqueo de claves por IP, autoriza la IPv4 del VPS.
 
-## 3. Entorno en el VPS
+## 3. Imagen (en el PC)
+
+Se compila en el PC (x86, como el VPS) y se publica en GHCR con una versión fija, nunca `latest`.
+Compilar en el VPS podría dejar sin memoria al resto de servicios.
 
 ```bash
-sudo mkdir -p /opt/petcare && sudo chown "$USER" /opt/petcare
-git clone <repositorio> /opt/petcare && cd /opt/petcare
-cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
-# Rellena deploy/.env: contraseñas, BREVO_API_KEY, FORM_SECRET (openssl rand -base64 48),
-# el teléfono y el buzón del responsable y TRUSTED_PROXY_IPS (IP de Caddy en chatbot_proxy):
-docker network inspect chatbot_proxy --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}'
+VERSION=$(node -p "require('./package.json').version")
+docker build -t ghcr.io/roberps/petcare-web:$VERSION .
+docker push ghcr.io/roberps/petcare-web:$VERSION     # pide sesión con write:packages
 ```
 
-## 4. Arranque, migración y contenido
+Una versión publicada no se vuelve a publicar: para cambiar algo se sube `version` en `package.json`.
+
+## 4. Entorno, arranque, migración y contenido
+
+Al VPS solo va la carpeta `deploy/`: el código, las migraciones y el contenido están en la imagen.
 
 ```bash
-docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
-docker compose -f deploy/docker-compose.prod.yml exec petcare-app node cli/migrate.mjs
-docker compose -f deploy/docker-compose.prod.yml exec petcare-app node cli/content-load.mjs --file content/petcare.yaml
+# En el PC
+ssh vps 'sudo install -d -o operador -g operador -m 0750 /srv/petcare'
+scp -r deploy vps:/srv/petcare/     # solo la primera vez; si ya existe, copia archivo a archivo
+
+# En el VPS
+cd /srv/petcare
+(umask 077; cp deploy/.env.example deploy/.env)
+nano -w deploy/.env     # versión, correo, datos del responsable y dominio
+# Secretos: POSTGRES_PASSWORD (openssl rand -hex 24: va dentro de una URL), FORM_SECRET
+# (openssl rand -base64 48) y NEWSLETTER_HASH_KEY (openssl rand -base64 32).
+
+alias petcare='sudo docker compose -f /srv/petcare/deploy/docker-compose.prod.yml'
+petcare pull
+petcare up -d petcare-db
+petcare run --rm petcare-app node cli/migrate.mjs
+petcare run --rm petcare-app node cli/content-load.mjs --file content/petcare.yaml
+petcare up -d
 ```
 
-Para cambiar el contenido: edita `content/petcare.yaml`, reconstruye la imagen (o copia el archivo
-al contenedor) y repite `content-load`. Los cambios se ven al momento (no hay caché que invalidar).
+**Administrador**: regístrate en la web con tu correo y una contraseña privada, confirma el correo y
+date el rol con `cli/admin.mjs grant` (ver más abajo). **No ejecutes `demo:seed` en el VPS**: crea un
+administrador con contraseña pública y sus citas y pedidos enviarían correos reales por Brevo a
+direcciones `example.com`, que rebotan y dañan la reputación del dominio.
+
+Para cambiar el contenido: edita `content/petcare.yaml`, publica una versión nueva de la imagen y
+repite `content-load`. Los cambios se ven al momento (no hay caché que invalidar).
 
 ### Actualizar a la feature 002 (cuentas de cliente y mascotas)
 
-1. Reconstruye la imagen (`up -d --build`): añade `@node-rs/argon2`, que trae binarios para Alpine.
+1. Publica y despliega la imagen nueva (sección 3): añade `@node-rs/argon2`, que trae binarios para Alpine.
 2. Aplica la migración `0001_client_accounts` con `cli/migrate.mjs`. Crea las tablas de cuentas,
    sesiones, enlaces, especies y mascotas, y generaliza `email_outbox`. No toca los datos de la 001.
 3. Recarga el contenido con `cli/content-load.mjs`: carga las `species` y pone `cuenta.href` a
@@ -195,7 +218,7 @@ Desde la feature 008 los pedidos se gestionan en `/admin/pedidos`; la CLI sigue 
 VPS y comparte las mismas reglas de estado (y los mismos correos al comprador):
 
 ```bash
-cd /opt/petcare
+cd /srv/petcare
 alias pedidos='docker compose -f deploy/docker-compose.prod.yml exec -T petcare-app node cli/orders.mjs'
 pedidos list                                # últimos pedidos (--status paid, --limit 50)
 pedidos show PC-000123                      # detalle con los datos del comprador e historial
@@ -210,10 +233,27 @@ salida incluye datos del comprador: no la pegues en tickets ni en chats.
 
 ## 5. Caddy compartido
 
-1. Copia `deploy/caddy/petcare.caddy` junto al Caddyfile del chatbot e impórtalo (o pega el bloque).
-2. Define `PETCARE_DOMINIO=petcare.example.com` en el entorno de Caddy.
-3. Recarga Caddy. El snippet `instancia` debe sustituir `X-Forwarded-For` por `CF-Connecting-IP` y
-   confiar solo en los rangos de Cloudflare.
+1. Haz una copia de `/srv/chatbot/deploy/Caddyfile` y de `/srv/chatbot/caddy.env`.
+2. Pega `deploy/caddy/petcare.caddy` al final del Caddyfile y añade a `caddy.env`
+   `PETCARE_DOMINIO=petcare.example.com`. Si falta la variable, el bloque no es válido y **Caddy no
+   arranca para ningún proyecto**.
+3. Valida la configuración en un contenedor aparte antes de tocar el que está en marcha:
+
+   ```bash
+   sudo docker run --rm --env-file /srv/chatbot/caddy.env \
+     -v /srv/chatbot/deploy/Caddyfile:/etc/caddy/Caddyfile:ro \
+     caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+   ```
+
+4. Recrea solo Caddy (una recarga no lee las variables nuevas). Corta unos segundos todos los
+   dominios del VPS; `--no-deps` evita tocar los chatbots:
+
+   ```bash
+   sudo docker compose -f /srv/chatbot/deploy/docker-compose.prod.yml up -d --no-deps --force-recreate caddy
+   ```
+
+El snippet `instancia` ya sustituye `X-Forwarded-For` por `CF-Connecting-IP`. **Vuelta atrás**:
+restaura las dos copias y repite el paso 4.
 
 ## 6. Temporizadores
 
@@ -264,7 +304,7 @@ Certificates → HSTS). Por último, envía un mensaje desde `/contacto` y compr
 correo a la clínica y el acuse.
 
 Los contenedores tienen límites de memoria y CPU (`PETCARE_APP_MEM`, `PETCARE_APP_CPUS`,
-`PETCARE_DB_MEM`, `PETCARE_DB_CPUS` en `deploy/.env`; por defecto 768m, 1 CPU, 512m y 1 CPU) y
+`PETCARE_DB_MEM`, `PETCARE_DB_CPUS` en `deploy/.env`; por defecto 512m, 1 CPU, 256m y 1 CPU) y
 logs rotados (3 × 10 MB), para no afectar al chatbot del mismo VPS. `docker stats` muestra el
 consumo real.
 

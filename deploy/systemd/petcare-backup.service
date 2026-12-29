@@ -6,5 +6,5 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/petcare
-ExecStart=/opt/petcare/deploy/backup.sh
+WorkingDirectory=/srv/petcare
+ExecStart=/srv/petcare/deploy/backup.sh

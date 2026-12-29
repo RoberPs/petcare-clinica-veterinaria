@@ -37,7 +37,7 @@ Los identificadores del código (variables, funciones, tipos, tablas y columnas)
 ## Estado actual
 
 - Feature **001 — web pública**: **implementada** (tareas en `specs/001-public-clinic-website/tasks.md`).
-  Despliegue de referencia (no activo) en [`deploy/README.md`](deploy/README.md).
+  Despliegue (en preparación) en [`deploy/README.md`](deploy/README.md).
 - Feature **002 — cuentas de cliente y mascotas**: **implementada** (tareas en
   `specs/002-client-accounts-pets/tasks.md`; desviaciones anotadas en su `checklists/requirements.md`).
   Añade `@node-rs/argon2` y la migración `0001_client_accounts`.
@@ -104,14 +104,16 @@ Los identificadores del código (variables, funciones, tipos, tablas y columnas)
   los tests, `EMAIL_PROVIDER=fake`.
 - **Tests**: Vitest (unitarias y de integración contra PostgreSQL real), Playwright con
   `@axe-core/playwright` (también con el perfil sin JavaScript) y Lighthouse CI.
-- **Demo pública (decisión 010)**: **no se despliega** en servidor ni con dominio. La demo para
-  reclutadores es **GitHub Codespaces** (`.devcontainer/`: PostgreSQL, correo falso, pago simulado
-  y compilación de producción), con cuentas de demostración que siembra `npm run demo:seed` (solo
+- **Demo pública (decisión 014, sustituye a la 010)**: dos demos. Para clientes, una web fija en el
+  **VPS compartido** (en preparación), con correo real de Brevo, pago simulado y administrador con
+  contraseña privada; ahí **nunca** se ejecuta `demo:seed`. Para reclutadores, además, **GitHub
+  Codespaces** (`.devcontainer/`: PostgreSQL, correo falso, pago simulado y compilación de producción), con cuentas de demostración que siembra `npm run demo:seed` (solo
   con `PETCARE_DEMO=1`) junto con citas y pedidos de ejemplo (`scripts/demo-activity.ts`).
-- **Despliegue de referencia (no activo)**: `deploy/` documenta Docker Compose detrás de Caddy y
-  **Cloudflare** (Full strict), con `PETCARE_DOMINIO` (`petcare.example.com` en la documentación).
-  La IP real del visitante sale de `CF-Connecting-IP` y solo se confía en ella si la petición
-  viene de `TRUSTED_PROXY_IPS`.
+- **Despliegue (en preparación)**: `deploy/`, con la imagen compilada en el PC y publicada en GHCR
+  (nunca se compila en el VPS), en `/srv/petcare`, con Docker Compose detrás de Caddy y **Cloudflare**
+  (Full strict), con `PETCARE_DOMINIO` (`petcare.example.com` en la documentación).
+  La IP real del visitante sale de `CF-Connecting-IP` y solo se usa si
+  `TRUSTED_PROXY_IPS` tiene algún valor (`caddy` en el VPS); no se compara con la IP del proxy.
 
 ## Reglas que no se negocian
 

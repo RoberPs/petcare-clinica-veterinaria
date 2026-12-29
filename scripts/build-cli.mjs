@@ -25,7 +25,16 @@ await build({
   absWorkingDir: root,
   alias: { '@': './src' },
   external: ['pg-native'],
-  // Algunas dependencias son CommonJS: se les da un require dentro del módulo ESM.
-  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+  // Algunas dependencias son CommonJS: se les da require, __filename y __dirname dentro del módulo ESM
+  // (sin __dirname, next/server impide arrancar email-dispatch y orders-maintain).
+  banner: {
+    js: [
+      "import { createRequire as __cr } from 'node:module';",
+      "import { fileURLToPath as __fu } from 'node:url';",
+      'const require = __cr(import.meta.url);',
+      'const __filename = __fu(import.meta.url);',
+      "const __dirname = __fu(new URL('.', import.meta.url));",
+    ].join('\n'),
+  },
   logLevel: 'info',
 });
