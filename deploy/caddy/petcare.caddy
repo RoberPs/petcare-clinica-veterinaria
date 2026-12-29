@@ -6,7 +6,7 @@
 #   puerto 3000 y SUSTITUYE X-Forwarded-For por la cabecera CF-Connecting-IP (la IP real del visitante
 #   que añade Cloudflare). Caddy solo debe confiar en los rangos de Cloudflare (trusted_proxies), así
 #   que un X-Forwarded-For falso no llega a la app. Compruébalo con deploy/prueba-ip.sh.
-# - La IP del contenedor de Caddy en la red chatbot_proxy va en TRUSTED_PROXY_IPS de la app.
+# - La app necesita TRUSTED_PROXY_IPS con algún valor (caddy) para usar esa cabecera.
 
 {$PETCARE_DOMINIO} {
 	import instancia petcare-app
